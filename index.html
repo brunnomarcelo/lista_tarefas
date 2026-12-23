@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lista de tarefas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #EEF1F6;
+    --panel: #FFFFFF;
+    --campo: #F4F6FA;
+    --borda: #D5DBE6;
+    --texto: #1E2230;
+    --suave: #667085;
+    --laranja: #C9790A;
+    --azul: #2F67B8;
+    --azul-hover: #255596;
+    --verde: #1E8E4E;
+    --verde-fundo: #E3F4EA;
+    --vermelho: #C0392B;
+    --sombra: 0 1px 2px rgba(30, 34, 48, .06);
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #1E2230; --panel: #252A3A; --campo: #1A1E29; --borda: #323949;
+      --texto: #FFFFFF; --suave: #8A93A6; --laranja: #F5A623; --azul: #3B7DD8;
+      --azul-hover: #2F67B8; --verde: #2ECC71; --verde-fundo: #1F3A2C; --vermelho: #FF6B6B;
+      --sombra: none;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #1E2230; --panel: #252A3A; --campo: #1A1E29; --borda: #323949;
+    --texto: #FFFFFF; --suave: #8A93A6; --laranja: #F5A623; --azul: #3B7DD8;
+    --azul-hover: #2F67B8; --verde: #2ECC71; --verde-fundo: #1F3A2C; --vermelho: #FF6B6B;
+    --sombra: none;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { height: 100%; scroll-padding-top: env(safe-area-inset-top, 0px); }
+  body {
+    margin: 0; min-height: 100%;
+    background: var(--bg); color: var(--texto);
+    font-family: "Manrope", "Segoe UI", system-ui, sans-serif;
+    font-size: 15px; line-height: 1.5;
+  }
+  .pagina { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -.02em; color: var(--laranja); }
+  .data-hoje { color: var(--suave); font-size: 13px; margin-top: 2px; }
+
+  /* progresso — o elemento de destaque da página */
+  .progresso { margin: 22px 0 20px; }
+  .progresso-linha { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .progresso-num { font-size: 15px; font-weight: 700; }
+  .progresso-num b { color: var(--verde); font-size: 22px; }
+  .progresso-pct { color: var(--suave); font-size: 13px; font-weight: 600; }
+  .barra { height: 10px; background: var(--campo); border: 1px solid var(--borda); border-radius: 6px; overflow: hidden; }
+  .barra > span { display: block; height: 100%; width: 0; background: var(--verde); transition: width .35s ease; }
+
+  .painel { background: var(--panel); border: 1px solid var(--borda); border-radius: 10px; box-shadow: var(--sombra); }
+
+  form.nova { display: flex; gap: 8px; padding: 14px; flex-wrap: wrap; }
+  .campo {
+    background: var(--campo); color: var(--texto); border: 1px solid var(--borda); border-radius: 7px;
+    font: inherit; padding: 10px 12px; min-width: 0;
+  }
+  .campo:focus { outline: none; border-color: var(--azul); box-shadow: 0 0 0 3px color-mix(in srgb, var(--azul) 25%, transparent); }
+  #texto { flex: 1 1 260px; }
+  #prazo { flex: 0 0 155px; }
+  #hora { flex: 0 0 110px; }
+  #repetir { flex: 0 0 150px; }
+  button { font: inherit; cursor: pointer; }
+  .btn-add {
+    background: var(--azul); color: #fff; border: 0; border-radius: 7px; padding: 10px 18px; font-weight: 700;
+  }
+  .btn-add:hover { background: var(--azul-hover); }
+  :focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
+
+  .filtros { display: flex; gap: 6px; align-items: center; justify-content: space-between; margin: 18px 0 10px; flex-wrap: wrap; }
+  .abas { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--borda); border-radius: 8px; padding: 3px; }
+  .abas button {
+    background: transparent; border: 0; color: var(--suave); padding: 6px 12px; border-radius: 6px; font-weight: 600; font-size: 13px;
+  }
+  .abas button[aria-pressed="true"] { background: var(--azul); color: #fff; }
+  .btn-texto { background: none; border: 0; color: var(--suave); font-size: 13px; font-weight: 600; padding: 6px 4px; }
+  .btn-texto:hover { color: var(--vermelho); }
+  .aviso { margin: 10px 0 0; padding: 10px 12px; border-radius: 8px; font-size: 13px;
+           background: var(--campo); border: 1px solid var(--borda); color: var(--texto); }
+  .aviso[hidden] { display: none; }
+
+  ul.lista { list-style: none; margin: 0; padding: 0; }
+  li.tarefa {
+    display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
+    padding: 12px 14px; border-top: 1px solid var(--borda);
+  }
+  li.tarefa:first-child { border-top: 0; }
+  li.tarefa.feita { background: var(--verde-fundo); }
+
+  .check {
+    appearance: none; -webkit-appearance: none; margin: 0;
+    width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--borda); background: var(--campo);
+    display: grid; place-content: center; cursor: pointer; transition: background .15s, border-color .15s;
+  }
+  .check::after {
+    content: ""; width: 10px; height: 6px; border-left: 2.5px solid #fff; border-bottom: 2.5px solid #fff;
+    transform: rotate(-45deg) scale(0); margin-top: -2px; transition: transform .15s ease;
+  }
+  .check:checked { background: var(--verde); border-color: var(--verde); }
+  .check:checked::after { transform: rotate(-45deg) scale(1); }
+
+  .corpo { min-width: 0; }
+  .titulo { overflow-wrap: anywhere; font-weight: 600; }
+  li.feita .titulo { text-decoration: line-through; color: var(--suave); font-weight: 500; }
+  .meta { font-size: 12px; color: var(--suave); margin-top: 2px; }
+  .meta .atrasada { color: var(--vermelho); font-weight: 700; }
+  .meta .hoje { color: var(--laranja); font-weight: 700; }
+  .editar-campo { width: 100%; }
+
+  .acoes { display: flex; gap: 2px; }
+  .acoes button {
+    background: none; border: 0; color: var(--suave); width: 32px; height: 32px; border-radius: 6px;
+    display: grid; place-content: center;
+  }
+  .acoes button:hover { background: var(--campo); color: var(--texto); }
+  .acoes button.excluir:hover { color: var(--vermelho); }
+  .acoes svg { width: 16px; height: 16px; }
+
+  .secao { margin-top: 18px; }
+  .secao:first-of-type { margin-top: 0; }
+  .secao h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 15px; font-weight: 800; }
+  .secao h2 .qtd { color: var(--suave); font-size: 13px; font-weight: 600; }
+  .secao h2 svg { width: 16px; height: 16px; color: var(--laranja); align-self: center; }
+  .selo { display: inline-block; font-size: 11px; font-weight: 700; color: var(--laranja);
+          border: 1px solid var(--laranja); border-radius: 999px; padding: 0 7px; margin-left: 6px; vertical-align: 1px; }
+  .vazio { padding: 36px 20px; text-align: center; color: var(--suave); }
+  .vazio strong { display: block; color: var(--texto); font-size: 16px; margin-bottom: 4px; }
+
+  .rodape { margin-top: 14px; font-size: 12px; color: var(--suave); text-align: center; }
+
+  @media (max-width: 520px) {
+    .pagina { padding: 20px 14px 36px; }
+    h1 { font-size: 24px; }
+    #prazo { flex: 1 1 140px; }
+    #hora { flex: 1 1 100px; }
+    #repetir { flex: 1 1 140px; }
+    .btn-add { flex: 1 1 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="pagina">
+  <header>
+    <div>
+      <h1>Minhas tarefas</h1>
+      <div class="data-hoje" id="dataHoje"></div>
+    </div>
+  </header>
+
+  <section class="progresso" aria-live="polite">
+    <div class="progresso-linha">
+      <div class="progresso-num" id="progressoNum"></div>
+      <div class="progresso-pct" id="progressoPct"></div>
+    </div>
+    <div class="barra"><span id="barra"></span></div>
+  </section>
+
+  <form class="nova painel" id="formNova" autocomplete="off">
+    <label class="sr" for="texto" hidden>Nova tarefa</label>
+    <input class="campo" id="texto" placeholder="O que precisa ser feito?" maxlength="300" required>
+    <input class="campo" id="prazo" type="date" aria-label="Prazo (opcional)" title="Prazo (opcional)">
+    <input class="campo" id="hora" type="time" aria-label="Horário (opcional)" title="Horário (opcional)">
+    <select class="campo" id="repetir" aria-label="Repetição" title="Repetição">
+      <option value="">Não repete</option>
+      <option value="diaria">Todo dia</option>
+      <option value="uteis">Dias úteis</option>
+      <option value="semanal">Toda semana</option>
+      <option value="mensal">Todo mês</option>
+    </select>
+    <button class="btn-add" type="submit">Adicionar</button>
+  </form>
+
+  <div class="filtros">
+    <div class="abas" role="group" aria-label="Filtrar tarefas">
+      <button type="button" data-filtro="todas" aria-pressed="true">Todas</button>
+      <button type="button" data-filtro="pendentes" aria-pressed="false">Pendentes</button>
+      <button type="button" data-filtro="feitas" aria-pressed="false">Concluídas</button>
+    </div>
+    <button type="button" class="btn-texto" id="limpar">Remover concluídas</button>
+  </div>
+
+  <div id="secoes"></div>
+
+  <p class="aviso" id="aviso" role="status" hidden></p>
+  <p class="rodape">As tarefas ficam salvas neste navegador. Dê dois cliques no texto para editar.
+  Tarefas recorrentes concluídas reabrem sozinhas com o próximo prazo depois que o prazo atual passa.</p>
+</div>
+
+<script>
+(function () {
+  const CHAVE = "lista-tarefas-v1";
+  let tarefas = [];
+  let filtro = "todas";
+
+  function carregar() {
+    try {
+      const v = localStorage.getItem(CHAVE);
+      tarefas = v ? JSON.parse(v) : [];
+      if (!Array.isArray(tarefas)) tarefas = [];
+    } catch (e) { tarefas = []; }
+  }
+  function salvar() {
+    try { localStorage.setItem(CHAVE, JSON.stringify(tarefas)); } catch (e) { /* sem armazenamento: segue em memória */ }
+  }
+
+  const $ = (id) => document.getElementById(id);
+  const hojeISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+  const fmtData = (iso) => { const [a, m, d] = iso.split("-"); return `${d}/${m}/${a}`; };
+
+  const icones = {
+    editar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+    repetir: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>',
+    excluir: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>'
+  };
+
+  // ── Recorrência ──────────────────────────────────────────────────────────
+  const ROTULO_REP = { diaria: "Todo dia", uteis: "Dias úteis", semanal: "Toda semana", mensal: "Todo mês" };
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const dataDe = (s) => new Date(s + "T00:00:00");
+  function proximo(t, apartirDe) {
+    const d = dataDe(apartirDe);
+    if (t.rep === "diaria") d.setDate(d.getDate() + 1);
+    else if (t.rep === "uteis") { do { d.setDate(d.getDate() + 1); } while (d.getDay() === 0 || d.getDay() === 6); }
+    else if (t.rep === "semanal") d.setDate(d.getDate() + 7);
+    else if (t.rep === "mensal") {
+      const dia = t.dia || d.getDate();
+      const n = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+      const ult = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate();
+      n.setDate(Math.min(dia, ult));
+      return iso(n);
+    }
+    return iso(d);
+  }
+  // reabre as recorrentes concluídas cujo prazo já passou, com o próximo prazo
+  function rolarRecorrentes() {
+    const hoje = hojeISO(); let mudou = false;
+    for (const t of tarefas) {
+      if (!t.rep || !t.feita || !t.prazo || t.prazo >= hoje) continue;
+      let p = proximo(t, t.prazo);
+      while (p < hoje) p = proximo(t, p);
+      t.ultimaConclusao = t.feitaEm; t.prazo = p; t.feita = false; t.feitaEm = "";
+      mudou = true;
+    }
+    if (mudou) salvar();
+  }
+
+  function itemTarefa(t, hoje) {
+    const li = document.createElement("li");
+    li.className = "tarefa" + (t.feita ? " feita" : "");
+    li.dataset.id = t.id;
+
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.className = "check"; cb.checked = t.feita;
+    cb.setAttribute("aria-label", (t.feita ? "Desmarcar: " : "Marcar como feita: ") + t.texto);
+    cb.addEventListener("change", () => alternar(t.id));
+
+    const corpo = document.createElement("div");
+    corpo.className = "corpo";
+    const titulo = document.createElement("div");
+    titulo.className = "titulo"; titulo.textContent = t.texto;
+    titulo.addEventListener("dblclick", () => editar(t.id, corpo));
+    corpo.appendChild(titulo);
+
+    const partes = [];
+    if (t.prazo) {
+      let cls = "", sufixo = "";
+      if (!t.feita && t.prazo < hoje) { cls = "atrasada"; sufixo = " — atrasada"; }
+      else if (!t.feita && t.prazo === hoje) { cls = "hoje"; sufixo = " — hoje"; }
+      partes.push(`<span class="${cls}">Prazo ${fmtData(t.prazo)}${t.hora ? " às " + t.hora : ""}${sufixo}</span>`);
+    }
+    if (t.feita && t.feitaEm) partes.push(`Concluída em ${fmtData(t.feitaEm)}`);
+    if (t.rep && t.feita) partes.push(`Reabre após ${fmtData(t.prazo)}`);
+    if (t.rep && !t.feita && t.ultimaConclusao) partes.push(`Última conclusão ${fmtData(t.ultimaConclusao)}`);
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.innerHTML = partes.join(" · ") + (t.rep ? `<span class="selo">${ROTULO_REP[t.rep]}</span>` : "");
+    if (partes.length || t.rep) corpo.appendChild(meta);
+
+    const acoes = document.createElement("div");
+    acoes.className = "acoes";
+    const bE = document.createElement("button");
+    bE.type = "button"; bE.innerHTML = icones.editar; bE.title = "Editar"; bE.setAttribute("aria-label", "Editar tarefa");
+    bE.addEventListener("click", () => editar(t.id, corpo));
+    const bX = document.createElement("button");
+    bX.type = "button"; bX.className = "excluir"; bX.innerHTML = icones.excluir; bX.title = "Excluir"; bX.setAttribute("aria-label", "Excluir tarefa");
+    bX.addEventListener("click", () => excluir(t.id));
+    acoes.append(bE, bX);
+
+    li.append(cb, corpo, acoes);
+    return li;
+  }
+
+  function render() {
+    rolarRecorrentes();
+    const feitas = tarefas.filter(t => t.feita).length;
+    const total = tarefas.length;
+    const pct = total ? Math.round(100 * feitas / total) : 0;
+    $("progressoNum").innerHTML = total ? `<b>${feitas}</b> de ${total} concluídas` : "Nenhuma tarefa ainda";
+    $("progressoPct").textContent = total ? `${pct}%` : "";
+    $("barra").style.width = pct + "%";
+
+    const passa = (t) => filtro === "todas" || (filtro === "feitas" ? t.feita : !t.feita);
+    const ordem = (a, b) => (a.feita - b.feita) || ((a.prazo || "9999") + (a.hora || "")).localeCompare((b.prazo || "9999") + (b.hora || ""));
+    const grupos = [
+      { nome: "Recorrentes", icone: icones.repetir, itens: tarefas.filter(t => t.rep && passa(t)).sort(ordem), todos: tarefas.filter(t => t.rep).length },
+      { nome: "Pontuais", icone: "", itens: tarefas.filter(t => !t.rep && passa(t)), todos: tarefas.filter(t => !t.rep).length }
+    ];
+    const cont = $("secoes");
+    cont.innerHTML = "";
+    const hoje = hojeISO();
+    let algum = false;
+    for (const g of grupos) {
+      if (!g.todos) continue;
+      algum = true;
+      const sec = document.createElement("section");
+      sec.className = "secao";
+      const h = document.createElement("h2");
+      h.innerHTML = `${g.icone}<span>${g.nome}</span><span class="qtd">${g.itens.length}${g.itens.length !== g.todos ? " de " + g.todos : ""}</span>`;
+      const painel = document.createElement("div"); painel.className = "painel";
+      const ul = document.createElement("ul"); ul.className = "lista";
+      if (!g.itens.length) {
+        ul.innerHTML = `<li class="vazio">${filtro === "feitas" ? "Nenhuma concluída neste grupo." : "Nada pendente neste grupo."}</li>`;
+      } else {
+        for (const t of g.itens) ul.appendChild(itemTarefa(t, hoje));
+      }
+      painel.appendChild(ul); sec.append(h, painel); cont.appendChild(sec);
+    }
+    if (!algum) {
+      cont.innerHTML = `<div class="painel"><div class="vazio"><strong>Lista vazia</strong>Escreva uma tarefa acima e clique em Adicionar. Para atividades que se repetem, escolha a frequência em “Não repete”.</div></div>`;
+    }
+  }
+
+  function adicionar(texto, prazo, hora, rep) {
+    if (rep && !prazo) prazo = hojeISO();
+    tarefas.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), texto,
+      prazo: prazo || "", hora: prazo ? (hora || "") : "", rep: rep || "",
+      dia: rep === "mensal" ? dataDe(prazo).getDate() : 0, feita: false, feitaEm: "" });
+    salvar(); render();
+  }
+  function alternar(id) {
+    const t = tarefas.find(x => x.id === id); if (!t) return;
+    t.feita = !t.feita; t.feitaEm = t.feita ? hojeISO() : "";
+    salvar(); render();
+    if (t.rep && t.feita) {
+      const atual = tarefas.find(x => x.id === id);
+      avisar(atual && !atual.feita
+        ? `Concluída. Próxima ocorrência: ${fmtData(atual.prazo)}.`
+        : `Concluída. Ela reabre sozinha após ${fmtData(t.prazo)}, com o próximo prazo.`);
+    }
+  }
+  function excluir(id) {
+    tarefas = tarefas.filter(x => x.id !== id);
+    salvar(); render();
+  }
+  function editar(id, corpo) {
+    const t = tarefas.find(x => x.id === id); if (!t) return;
+    corpo.innerHTML = "";
+    const inp = document.createElement("input");
+    inp.className = "campo editar-campo"; inp.value = t.texto; inp.maxLength = 300;
+    inp.setAttribute("aria-label", "Editar tarefa");
+    corpo.appendChild(inp); inp.focus(); inp.select();
+    let fechado = false;
+    const concluir = (gravar) => {
+      if (fechado) return; fechado = true;
+      const v = inp.value.trim();
+      if (gravar && v) { t.texto = v; salvar(); }
+      render();
+    };
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") concluir(true);
+      if (e.key === "Escape") concluir(false);
+    });
+    inp.addEventListener("blur", () => concluir(true));
+  }
+
+  $("formNova").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = $("texto").value.trim();
+    if (!v) return;
+    if ($("hora").value && !$("prazo").value && !$("repetir").value) { avisar("Informe a data do prazo para usar o horário."); return; }
+    adicionar(v, $("prazo").value, $("hora").value, $("repetir").value);
+    $("texto").value = ""; $("prazo").value = ""; $("hora").value = ""; $("repetir").value = ""; $("texto").focus();
+  });
+  document.querySelectorAll(".abas button").forEach(b => b.addEventListener("click", () => {
+    filtro = b.dataset.filtro;
+    document.querySelectorAll(".abas button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    render();
+  }));
+  $("limpar").addEventListener("click", () => {
+    const n = tarefas.filter(t => t.feita && !t.rep).length;
+    if (!n) { avisar("Nenhuma tarefa pontual concluída para remover. As recorrentes ficam na lista."); return; }
+    if (confirm(`Remover ${n} tarefa(s) pontual(is) concluída(s)? As recorrentes continuam na lista.`)) {
+      tarefas = tarefas.filter(t => !t.feita || t.rep); salvar(); render();
+    }
+  });
+
+  let tAviso;
+  function avisar(msg) {
+    const a = $("aviso"); a.textContent = msg; a.hidden = false;
+    clearTimeout(tAviso); tAviso = setTimeout(() => { a.hidden = true; }, 7000);
+  }
+
+
+  const d = new Date();
+  const txt = d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  $("dataHoje").textContent = txt.charAt(0).toUpperCase() + txt.slice(1);
+
+  carregar(); render();
+})();
+</script>
+</body>
+</html>
