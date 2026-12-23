@@ -143,6 +143,16 @@
   .vazio { padding: 36px 20px; text-align: center; color: var(--suave); }
   .vazio strong { display: block; color: var(--texto); font-size: 16px; margin-bottom: 4px; }
 
+  .sync-box { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--suave); }
+  .sync::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+                  background: var(--verde); margin-right: 6px; vertical-align: 1px; }
+  .sync[data-tipo="salvando"]::before, .sync[data-tipo="carregando"]::before { background: var(--laranja); }
+  .sync[data-tipo="erro"]::before, .sync[data-tipo="local"]::before { background: var(--vermelho); }
+  .sync[data-tipo="erro"] { color: var(--vermelho); }
+  .btn-atualizar { background: var(--panel); border: 1px solid var(--borda); color: var(--texto); border-radius: 7px;
+                   padding: 4px 10px; font-size: 12px; font-weight: 600; }
+  .btn-atualizar:hover { border-color: var(--azul); color: var(--azul); }
+
   .rodape { margin-top: 14px; font-size: 12px; color: var(--suave); text-align: center; }
 
   @media (max-width: 520px) {
@@ -164,6 +174,10 @@
     <div>
       <h1>Minhas tarefas</h1>
       <div class="data-hoje" id="dataHoje"></div>
+    </div>
+    <div class="sync-box">
+      <span class="sync" id="sync" role="status" aria-live="polite"></span>
+      <button type="button" class="btn-atualizar" id="atualizar" title="Buscar alterações agora">Atualizar</button>
     </div>
   </header>
 
@@ -202,39 +216,124 @@
   <div id="secoes"></div>
 
   <p class="aviso" id="aviso" role="status" hidden></p>
-  <p class="rodape">As tarefas ficam salvas neste navegador. Dê dois cliques no texto para editar.
+  <p class="rodape">As tarefas ficam salvas numa planilha compartilhada e a lista se atualiza sozinha a cada 30 segundos. Dê dois cliques no texto para editar.
   Tarefas recorrentes concluídas reabrem sozinhas com o próximo prazo depois que o prazo atual passa.</p>
 </div>
 
 <script>
 (function () {
-  const CHAVE = "lista-tarefas-v1";
+  // ── Configuração ────────────────────────────────────────────────────────
+  // Cole aqui a URL do App da Web do Apps Script (termina em /exec).
+  const API = "https://script.google.com/macros/s/AKfycbypaG9_e1w9bMMgK3QM2KNRdf2vR3DtUuN_WSg1Ust0nzxy9iJX7YIC7AfMLmDFPgS3Kw/exec";
+  const CHAVE_CACHE = "lista-tarefas-v1";   // cópia local, usada se a planilha estiver fora do ar
+  const INTERVALO = 30000;                  // busca alterações dos outros usuários a cada 30 s
+  const CONFIGURADA = /^https:\/\/script\.google\.com\/.+\/exec$/.test(API);
+
   let tarefas = [];
   let filtro = "todas";
-
-  function carregar() {
-    try {
-      const v = localStorage.getItem(CHAVE);
-      tarefas = v ? JSON.parse(v) : [];
-      if (!Array.isArray(tarefas)) tarefas = [];
-    } catch (e) { tarefas = []; }
-  }
-  function salvar() {
-    try { localStorage.setItem(CHAVE, JSON.stringify(tarefas)); } catch (e) { /* sem armazenamento: segue em memória */ }
-  }
+  let pendentes = 0;     // gravações em andamento
+  let editando = false;  // não substitui a lista enquanto alguém digita
 
   const $ = (id) => document.getElementById(id);
   const hojeISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
   const fmtData = (iso) => { const [a, m, d] = iso.split("-"); return `${d}/${m}/${a}`; };
+  const ehData = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  const ehHora = (s) => typeof s === "string" && /^\d{2}:\d{2}$/.test(s);
 
   const icones = {
     editar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
     repetir: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>',
     excluir: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>'
   };
+  const ROTULO_REP = { diaria: "Todo dia", uteis: "Dias úteis", semanal: "Toda semana", mensal: "Todo mês" };
+
+  // Como qualquer pessoa pode gravar na planilha pela página, cada tarefa lida é validada
+  function normalizar(t) {
+    if (!t || typeof t !== "object" || !t.id) return null;
+    return {
+      id: String(t.id).slice(0, 40),
+      texto: String(t.texto || "").slice(0, 300),
+      prazo: ehData(t.prazo) ? t.prazo : "",
+      hora: ehHora(t.hora) ? t.hora : "",
+      rep: Object.prototype.hasOwnProperty.call(ROTULO_REP, t.rep) ? t.rep : "",
+      dia: Number.isInteger(t.dia) && t.dia >= 0 && t.dia <= 31 ? t.dia : 0,
+      feita: !!t.feita,
+      feitaEm: ehData(t.feitaEm) ? t.feitaEm : "",
+      ultimaConclusao: ehData(t.ultimaConclusao) ? t.ultimaConclusao : ""
+    };
+  }
+
+  // ── Sincronização com a planilha ─────────────────────────────────────────
+  function status(tipo) {
+    const el = $("sync");
+    el.dataset.tipo = tipo;
+    if (tipo === "salvando") el.textContent = "Salvando…";
+    else if (tipo === "carregando") el.textContent = "Carregando…";
+    else if (tipo === "erro") el.textContent = "Sem conexão com a planilha. Tente atualizar.";
+    else if (tipo === "local") el.textContent = "Modo local: configure a URL da planilha";
+    else el.textContent = "Sincronizado às " + new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function cacheLocal() {
+    try { localStorage.setItem(CHAVE_CACHE, JSON.stringify(tarefas)); } catch (e) { /* sem armazenamento local */ }
+  }
+  function lerCache() {
+    try {
+      const v = JSON.parse(localStorage.getItem(CHAVE_CACHE));
+      return Array.isArray(v) ? v.map(normalizar).filter(Boolean) : [];
+    } catch (e) { return []; }
+  }
+
+  async function buscar() {
+    const r = await fetch(API, { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }
+
+  // Cada tarefa é uma linha da planilha (chave = id). Excluir grava valor vazio (null).
+  function enviar(t, apagar) {
+    if (!CONFIGURADA) return Promise.resolve();
+    pendentes++; status("salvando");
+    return fetch(API, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" }, // text/plain evita bloqueio de CORS
+      body: JSON.stringify({ chave: t.id, valor: apagar ? null : t })
+    })
+      .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); })
+      .then(() => { pendentes--; if (!pendentes) status("ok"); })
+      .catch(() => { pendentes--; status("erro"); });
+  }
+  function salvar(...lista) { cacheLocal(); lista.forEach((t) => enviar(t)); }
+  function apagar(...lista) { cacheLocal(); lista.forEach((t) => enviar(t, true)); }
+
+  async function carregar(primeira) {
+    if (!CONFIGURADA) {
+      tarefas = lerCache(); status("local"); render();
+      if (primeira) avisar("A URL da planilha ainda não foi configurada: as tarefas ficam só neste navegador.");
+      return;
+    }
+    if (primeira) status("carregando");
+    try {
+      const dados = await buscar();
+      if (pendentes > 0 || editando) return; // tenta de novo no próximo ciclo
+      const remotas = Object.values(dados).map(normalizar).filter(Boolean);
+      // Primeira vez com a planilha vazia: leva as tarefas que já estavam neste navegador
+      if (primeira && !Object.keys(dados).length) {
+        const locais = lerCache();
+        if (locais.length) {
+          tarefas = locais; render(); salvar(...locais);
+          avisar(`${locais.length} tarefa(s) deste navegador foram enviadas para a planilha.`);
+          return;
+        }
+      }
+      tarefas = remotas; cacheLocal(); status("ok"); render();
+    } catch (e) {
+      if (primeira) { tarefas = lerCache(); render(); }
+      status("erro");
+    }
+  }
 
   // ── Recorrência ──────────────────────────────────────────────────────────
-  const ROTULO_REP = { diaria: "Todo dia", uteis: "Dias úteis", semanal: "Toda semana", mensal: "Todo mês" };
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const dataDe = (s) => new Date(s + "T00:00:00");
   function proximo(t, apartirDe) {
@@ -253,15 +352,15 @@
   }
   // reabre as recorrentes concluídas cujo prazo já passou, com o próximo prazo
   function rolarRecorrentes() {
-    const hoje = hojeISO(); let mudou = false;
+    const hoje = hojeISO(); const mudadas = [];
     for (const t of tarefas) {
       if (!t.rep || !t.feita || !t.prazo || t.prazo >= hoje) continue;
       let p = proximo(t, t.prazo);
       while (p < hoje) p = proximo(t, p);
       t.ultimaConclusao = t.feitaEm; t.prazo = p; t.feita = false; t.feitaEm = "";
-      mudou = true;
+      mudadas.push(t);
     }
-    if (mudou) salvar();
+    if (mudadas.length) salvar(...mudadas);
   }
 
   function itemTarefa(t, hoje) {
@@ -323,7 +422,7 @@
     const ordem = (a, b) => (a.feita - b.feita) || ((a.prazo || "9999") + (a.hora || "")).localeCompare((b.prazo || "9999") + (b.hora || ""));
     const grupos = [
       { nome: "Recorrentes", icone: icones.repetir, itens: tarefas.filter(t => t.rep && passa(t)).sort(ordem), todos: tarefas.filter(t => t.rep).length },
-      { nome: "Pontuais", icone: "", itens: tarefas.filter(t => !t.rep && passa(t)), todos: tarefas.filter(t => !t.rep).length }
+      { nome: "Pontuais", icone: "", itens: tarefas.filter(t => !t.rep && passa(t)).sort(ordem), todos: tarefas.filter(t => !t.rep).length }
     ];
     const cont = $("secoes");
     cont.innerHTML = "";
@@ -352,15 +451,16 @@
 
   function adicionar(texto, prazo, hora, rep) {
     if (rep && !prazo) prazo = hojeISO();
-    tarefas.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), texto,
+    const t = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), texto,
       prazo: prazo || "", hora: prazo ? (hora || "") : "", rep: rep || "",
-      dia: rep === "mensal" ? dataDe(prazo).getDate() : 0, feita: false, feitaEm: "" });
-    salvar(); render();
+      dia: rep === "mensal" ? dataDe(prazo).getDate() : 0, feita: false, feitaEm: "", ultimaConclusao: "" };
+    tarefas.push(t);
+    salvar(t); render();
   }
   function alternar(id) {
     const t = tarefas.find(x => x.id === id); if (!t) return;
     t.feita = !t.feita; t.feitaEm = t.feita ? hojeISO() : "";
-    salvar(); render();
+    salvar(t); render();
     if (t.rep && t.feita) {
       const atual = tarefas.find(x => x.id === id);
       avisar(atual && !atual.feita
@@ -369,11 +469,13 @@
     }
   }
   function excluir(id) {
+    const t = tarefas.find(x => x.id === id); if (!t) return;
     tarefas = tarefas.filter(x => x.id !== id);
-    salvar(); render();
+    apagar(t); render();
   }
   function editar(id, corpo) {
     const t = tarefas.find(x => x.id === id); if (!t) return;
+    editando = true;
     corpo.innerHTML = "";
     const inp = document.createElement("input");
     inp.className = "campo editar-campo"; inp.value = t.texto; inp.maxLength = 300;
@@ -381,9 +483,9 @@
     corpo.appendChild(inp); inp.focus(); inp.select();
     let fechado = false;
     const concluir = (gravar) => {
-      if (fechado) return; fechado = true;
+      if (fechado) return; fechado = true; editando = false;
       const v = inp.value.trim();
-      if (gravar && v) { t.texto = v; salvar(); }
+      if (gravar && v && v !== t.texto) { t.texto = v; salvar(t); }
       render();
     };
     inp.addEventListener("keydown", (e) => {
@@ -407,12 +509,13 @@
     render();
   }));
   $("limpar").addEventListener("click", () => {
-    const n = tarefas.filter(t => t.feita && !t.rep).length;
-    if (!n) { avisar("Nenhuma tarefa pontual concluída para remover. As recorrentes ficam na lista."); return; }
-    if (confirm(`Remover ${n} tarefa(s) pontual(is) concluída(s)? As recorrentes continuam na lista.`)) {
-      tarefas = tarefas.filter(t => !t.feita || t.rep); salvar(); render();
+    const remover = tarefas.filter(t => t.feita && !t.rep);
+    if (!remover.length) { avisar("Nenhuma tarefa pontual concluída para remover. As recorrentes ficam na lista."); return; }
+    if (confirm(`Remover ${remover.length} tarefa(s) pontual(is) concluída(s)? As recorrentes continuam na lista.`)) {
+      tarefas = tarefas.filter(t => !t.feita || t.rep); apagar(...remover); render();
     }
   });
+  $("atualizar").addEventListener("click", () => carregar(false));
 
   let tAviso;
   function avisar(msg) {
@@ -420,12 +523,15 @@
     clearTimeout(tAviso); tAviso = setTimeout(() => { a.hidden = true; }, 7000);
   }
 
-
   const d = new Date();
   const txt = d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   $("dataHoje").textContent = txt.charAt(0).toUpperCase() + txt.slice(1);
 
-  carregar(); render();
+  carregar(true);
+  if (CONFIGURADA) {
+    setInterval(() => { if (!document.hidden) carregar(false); }, INTERVALO);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) carregar(false); });
+  }
 })();
 </script>
 </body>
